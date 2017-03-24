@@ -12,12 +12,15 @@ import argparse
 import logging
 import sys
 
+# This has to happen before we import  DirSrv else it tramples our config ... :(
+logging.basicConfig(format='%(message)s')
+
 from lib389.cli_base import _get_arg
 from lib389 import DirSrv
 from lib389.cli_adm import instance as cli_instance
+from lib389.cli_adm import dbtasks as cli_dbtasks
 from lib389.cli_base import disconnect_instance
 
-logging.basicConfig()
 log = logging.getLogger("dsadm")
 
 if __name__ == '__main__':
@@ -28,17 +31,16 @@ if __name__ == '__main__':
             help="Display verbose operation tracing during command execution",
             action='store_true', default=False
         )
-    # Should this actually be in the sub modules? That way they can set the requirements.
-    parser.add_argument('-Z', '--instance',
+    parser.add_argument('instance',
             help="The name of the instance to act upon",
-            default=None,
         )
 
-    subparsers = parser.add_subparsers(help="resources to act upon")
+    subparsers = parser.add_subparsers(help="action")
 
     # We stack our needed options in via submodules.
 
     cli_instance.create_parser(subparsers)
+    cli_dbtasks.create_parser(subparsers)
 
     # Then we tell it to execute.
 
@@ -58,7 +60,7 @@ if __name__ == '__main__':
 
     # Assert we have a resources to work on.
     if not hasattr(args, 'func'):
-        log.error("No resource provided to act upon")
+        log.error("No action provided")
         log.error("USAGE: dsadm [options] <resource> <action> [action options]")
         sys.exit(1)
 
@@ -68,18 +70,13 @@ if __name__ == '__main__':
 
     result = True
 
-    # we allocate an instance in all cases unless we are CREATING the server.
-    if not (hasattr(args, 'noinst') and args.noinst is True):
-        # Get the instance name if needed.
-        inst_id = _get_arg( args.instance, msg="Directory Server instance name")
+    # Allocate the instance based on name
+    insts = inst.list(serverid=args.instance)
+    if len(insts) != 1:
+        raise ValueError("No such instance %s" % args.instance)
 
-        # Allocate the instance based on name
-        insts = inst.list(serverid=inst_id)
-        if len(insts) != 1:
-            raise ValueError("No such instance %s" % inst_id)
-
-        inst.allocate(insts[0])
-        log.debug('Instance allocated')
+    inst.allocate(insts[0])
+    log.debug('Instance allocated')
 
     if args.verbose:
         result = args.func(inst, log, args)
